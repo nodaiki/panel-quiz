@@ -67,6 +67,18 @@ last_result: dict[str, str | None] = {
     "message": None,
 }
 
+BOARD_SIZE = 5
+DIRECTIONS = [
+    (-1, -1),
+    (-1, 0),
+    (-1, 1),
+    (0, -1),
+    (0, 1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+]
+
 
 def normalize_text(raw_value: Any, max_length: int = 24) -> str:
     return str(raw_value or "").strip()[:max_length]
@@ -101,6 +113,51 @@ def group_scores() -> dict[str, int]:
 def remove_from_buzz_order(nickname: str) -> None:
     if nickname in buzz_order:
         buzz_order.remove(nickname)
+
+
+def panel_index(row: int, col: int) -> int:
+    return row * BOARD_SIZE + col
+
+
+def is_inside_board(row: int, col: int) -> bool:
+    return 0 <= row < BOARD_SIZE and 0 <= col < BOARD_SIZE
+
+
+def apply_othello_captures(start_index: int, owner: str) -> list[int]:
+    start_row, start_col = divmod(start_index, BOARD_SIZE)
+    captured_indexes: list[int] = []
+
+    for row_step, col_step in DIRECTIONS:
+        row = start_row + row_step
+        col = start_col + col_step
+        line: list[int] = []
+
+        while is_inside_board(row, col):
+            current_index = panel_index(row, col)
+            current_owner = panel_owners[current_index]
+
+            if current_owner is None:
+                line.clear()
+                break
+
+            if current_owner == owner:
+                break
+
+            line.append(current_index)
+            row += row_step
+            col += col_step
+        else:
+            line.clear()
+
+        if not is_inside_board(row, col) or panel_owners[panel_index(row, col)] != owner:
+            line.clear()
+
+        captured_indexes.extend(line)
+
+    for captured_index in captured_indexes:
+        panel_owners[captured_index] = owner
+
+    return captured_indexes
 
 
 def build_state() -> dict[str, Any]:
@@ -245,6 +302,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     await send_error(websocket, "アタックチャンスOFFでは獲得済みパネルを奪えません。")
                     continue
                 panel_owners[panel_index] = owner
+                if owner:
+                    apply_othello_captures(panel_index, owner)
                 await broadcast_state()
 
             elif event_type == "toggle_attack_chance":
